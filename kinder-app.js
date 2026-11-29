@@ -169,7 +169,7 @@ const SOLO_NAMES=['Luca','Talea','Nele'];
 const RANKED_NAMES=['Luca','Talea','Nele'];
 const DAILY_COUNTER_OVERRIDES={'2026-11-03':{english:{Luca:{count:50,baselineAnswers:36},Talea:{count:6,baselineAnswers:4}}},'2026-11-05':{english:{Luca:{count:111,baselineAnswers:66}}},'2026-11-06':{english:{Luca:{count:26,baselineAnswers:26}}},'2026-11-15':{english:{Nele:{count:145,baselineAnswers:145}}}};
 const DAILY_WIN_EXCLUDED_DAYS={'2026-11-02':'Lern- und Battle-Antworten sind an diesem Tag nicht verlässlich getrennt; der Tagessieg wurde manuell Luca gutgeschrieben.'};
-const DAILY_WINNER_OVERRIDES={'2026-11-02':{Luca:1},'2026-11-13':{Luca:1}}; const DAILY_WINNER_DAY_OVERRIDES={'2026-11-02':['Luca'],'2026-11-03':['Luca'],'2026-11-04':['Luca'],'2026-11-05':['Luca'],'2026-11-06':['Luca'],'2026-11-07':['Talea'],'2026-11-09':['Talea'],'2026-11-10':['Luca']};
+const DAILY_WINNER_OVERRIDES={}; const DAILY_WINNER_DAY_OVERRIDES={'2026-11-02':['Luca'],'2026-11-03':['Luca'],'2026-11-04':['Luca'],'2026-11-05':['Luca'],'2026-11-06':['Luca'],'2026-11-07':['Talea'],'2026-11-09':['Talea'],'2026-11-10':['Luca'],'2026-11-13':['Luca']};
 function applyDailyCounterOverride(totals,dayKey,subject){for(const [name,setting] of Object.entries(DAILY_COUNTER_OVERRIDES[dayKey]?.[subject]||{})){const row=totals[name]||(totals[name]={name,attempts:0,checkedAttempts:0,mistakes:0}),count=Number(typeof setting==='number'?setting:setting?.count)||0,baselineAnswers=Number(typeof setting==='number'?0:setting?.baselineAnswers)||0,current=Number(row.attempts)||0;row.attempts=count+Math.max(0,current-baselineAnswers);row.manualAdjustment=true;}}
 let activitySyncWarned=false;
 const activeLearningRunIds=new Map();
@@ -219,14 +219,19 @@ function dailyProgressFromActivity(activity,dayKey){
  for(const [exercise,entry] of Object.entries(activity||{})){
   if(isRemovedVocabBattleActivity(exercise))continue;
   let exerciseUpdatedAt=0;const items={},checks=entry?.answerChecks&&typeof entry.answerChecks==="object"?entry.answerChecks:{},events=uniqueLearningAnswerEvents(entry?.answerEvents||{}),eventsByIndex=new Set();
+  const latestEventsByIndex=new Map();
   for(const [eventId,item] of Object.entries(events)){
    if(item?.attempted!==true||!String(item?.submittedAnswer||'').trim())continue;
-   const checkedAt=Number(item.checkedAt)||Number(item.eventAt)||0,wrongAt=Number(item.lastWrongAt)||0;exerciseUpdatedAt=Math.max(exerciseUpdatedAt,checkedAt);if(!isWithinDailyCountWindow(checkedAt,dayKey))continue;
-   const touchedToday=item.dayKey===dayKey||(checkedAt>0&&activityPeriodKeys(checkedAt).dayKey===dayKey);
-   if(!touchedToday)continue;
-   const key="attempt_"+String(eventId).replace(/[^A-Za-z0-9_-]/g,"_");
-   items[key]={count:1,mistakes:item.correct===false||item._countHadWrong===true?1:0,answerIndex:String(item.index??""),updatedAt:checkedAt};
-   if(item.index!==undefined)eventsByIndex.add(String(item.index));
+   const checkedAt=Number(item.checkedAt)||Number(item.eventAt)||0,wrongAt=Number(item.lastWrongAt)||0;
+   exerciseUpdatedAt=Math.max(exerciseUpdatedAt,checkedAt);if(!isWithinDailyCountWindow(checkedAt,dayKey))continue;
+   const touchedToday=item.dayKey===dayKey||(checkedAt>0&&activityPeriodKeys(checkedAt).dayKey===dayKey);if(!touchedToday)continue;
+   const index=String(item.index??eventId),old=latestEventsByIndex.get(index);
+   if(!old||checkedAt>=old.checkedAt)latestEventsByIndex.set(index,{item,checkedAt,wrongAt});
+  }
+  for(const [index,event] of latestEventsByIndex){
+   const {item,checkedAt,wrongAt}=event,key='attempt_'+dailyAnswerItemKey(index,item.prompt||item.topic||exercise);
+   items[key]={count:1,mistakes:item.correct===false||item._countHadWrong===true?1:(wrongAt>0&&activityPeriodKeys(wrongAt).dayKey===dayKey?1:0),answerIndex:index,updatedAt:checkedAt};
+   eventsByIndex.add(index);
   }
   for(const [index,item] of Object.entries(checks)){
    if(item?.attempted!==true||!String(item?.submittedAnswer||'').trim()||(item.eventId&&events[item.eventId]))continue;
@@ -243,151 +248,73 @@ function dailyProgressFromActivity(activity,dayKey){
    const touchedToday=item.dayKey===dayKey||(wrongAt>0&&activityPeriodKeys(wrongAt).dayKey===dayKey)||(resolvedAt>0&&activityPeriodKeys(resolvedAt).dayKey===dayKey);
    if(!touchedToday||!isWithinDailyCountWindow(wrongAt||resolvedAt,dayKey))continue;
    const key="legacy_"+dailyAnswerItemKey(index,item.prompt||item.topic||"");
-   items[key]={count:1,mistakes:wrongAt>0&&activityPeriodKeys(wrongAt).dayKey===dayKey?1:0};
+   items[key]={count:1,mistakes:wrongAt>0&&activityPeriodKeys(wrongAt).dayKey===dayKey?1:0,answerIndex:String(index),updatedAt:Math.max(wrongAt,resolvedAt)};
   }
-  const values=Object.values(items),count=values.length,mistakes=values.reduce((n,item)=>n+(Number(item.mistakes)||0),0);
+  const totals=dailyProgressCounts({[exercise]:{items}}),count=totals.checked,mistakes=totals.mistakes;
   if(count)progress[exercise]={count,mistakes,items,updatedAt:exerciseUpdatedAt||Date.now()};
  }
  return progress;
 }
+function dailyExerciseAnswerTotals(entry){
+ const items=entry?.items&&typeof entry.items==='object'?entry.items:null;
+ if(!items||Object.keys(items).length===0)return {checked:Math.max(0,Math.floor(Number(entry?.count)||0)),mistakes:Math.max(0,Math.floor(Number(entry?.mistakes)||0))};
+ const byIndex=new Map();
+ for(const [key,item] of Object.entries(items)){
+  if(Math.max(0,Math.floor(Number(item?.count)||0))<=0)continue;
+  const parsed=/^(?:legacy_|draft_|submitted_)?([0-9]+)_/.exec(key);
+  const index=item?.answerIndex!==undefined&&item?.answerIndex!==null&&String(item.answerIndex)!==''?String(item.answerIndex):(parsed?parsed[1]:key);
+  const updatedAt=Number(item?.updatedAt)||Number(item?.checkedAt)||0;
+  const candidate={updatedAt,mistakes:Number(item?.mistakes)>0?1:0},old=byIndex.get(index);
+  if(!old||updatedAt>old.updatedAt)byIndex.set(index,candidate);
+  else if(updatedAt===old.updatedAt)old.mistakes=Math.max(old.mistakes,candidate.mistakes);
+ }
+ return {checked:byIndex.size,mistakes:[...byIndex.values()].reduce((sum,item)=>sum+item.mistakes,0)};
+}
 function dailyProgressCounts(progress){
  let checked=0,mistakes=0;
- for(const item of Object.values(progress||{})){checked+=Math.max(0,Math.floor(Number(item?.count)||0));mistakes+=Math.max(0,Math.floor(Number(item?.mistakes)||0));}
+ for(const [exercise,entry] of Object.entries(progress||{})){
+  if(isRemovedVocabBattleActivity(exercise))continue;
+  const totals=dailyExerciseAnswerTotals(entry);checked+=totals.checked;mistakes+=totals.mistakes;
+ }
  return {checked,mistakes:Math.min(checked,mistakes)};
 }
 function dailySubmittedCount(progress,checkedProgress={}){
  let total=0;
  for(const [exercise,entry] of Object.entries(progress||{})){
   if(isRemovedVocabBattleActivity(exercise))continue;
-  const checkedAtByIndex={};
+  const checkedIndexes=new Set();
   for(const [key,item] of Object.entries(checkedProgress?.[exercise]?.items||{})){
-   const index=String(item?.answerIndex??(key.includes('_')?key.slice(0,key.lastIndexOf('_')):key));
-   const at=Number(item?.updatedAt)||Number(item?.checkedAt)||0;
-   checkedAtByIndex[index]=Math.max(checkedAtByIndex[index]||0,at);
+   if(Math.max(0,Math.floor(Number(item?.count)||0))<=0)continue;
+   const parsed=/^(?:legacy_|attempt_)?([0-9]+)_/.exec(key);
+   checkedIndexes.add(String(item?.answerIndex??(parsed?parsed[1]:key)));
   }
   const items=entry?.items&&typeof entry.items==='object'?entry.items:null;
   if(!items){total+=Math.max(0,Math.floor(Number(entry?.count)||0));continue;}
   const counted=new Set();
   for(const [key,item] of Object.entries(items)){
    if(Math.max(0,Math.floor(Number(item?.count)||0))<=0)continue;
-   const separator=key.lastIndexOf('_'),answerIndex=String(item?.answerIndex??(separator>0?key.slice(0,separator):key));
-   if(Object.prototype.hasOwnProperty.call(item,'answer')&&!String(item.answer||'').trim()&&key===dailyAnswerItemKey(answerIndex,'draft'))continue;
+   const parsed=/^(?:legacy_|draft_|submitted_)?([0-9]+)_/.exec(key);
+   const answerIndex=String(item?.answerIndex??(parsed?parsed[1]:key));
+   if(checkedIndexes.has(answerIndex))continue;
+   if(Object.prototype.hasOwnProperty.call(item,'answer')&&!String(item.answer||'').trim())continue;
    const updatedAt=Number(item?.updatedAt)||Number(entry?.updatedAt)||0;
-   if(updatedAt){
-    const itemDayKey=activityPeriodKeys(updatedAt).dayKey;
-    if(itemDayKey>=DAILY_COUNT_WINDOW_START_DAY&&!isWithinDailyCountWindow(updatedAt,itemDayKey))continue;
-   }
-   const checkedAt=Number(checkedAtByIndex[answerIndex])||0;
-   if(checkedAt&&updatedAt&&checkedAt>=updatedAt)continue;
-   if(checkedAt&&!updatedAt)continue;
-   if(counted.has(answerIndex))continue;
+   if(updatedAt){const itemDayKey=activityPeriodKeys(updatedAt).dayKey;if(itemDayKey>=DAILY_COUNT_WINDOW_START_DAY&&!isWithinDailyCountWindow(updatedAt,itemDayKey))continue;}
    counted.add(answerIndex);
   }
   total+=counted.size;
  }
  return total;
 }
-
-async function prepareDailyCounterV3(name,subject,eventAt,path){
- const dayKey=activityPeriodKeys(eventAt).dayKey,currentSnap=await get(ref(db,path)),current=currentSnap.val()||{};
- if(Number(current.answerCounterVersion)===3)return;
- const activity=await loadChildLearningActivity(name,subject);
- const progress=dailyProgressFromActivity(activity,dayKey),summary=dailyProgressCounts(progress);
- await runTransaction(ref(db,path),row=>{
-  const value=row&&typeof row==="object"?{...row}:{name,attempts:0,mistakes:0,checkedAttempts:0,submittedAttempts:0};
-  if(Number(value.answerCounterVersion)===3)return value;
-  const oldSubmitted=Math.max(0,Number(value.submittedAttempts)||0);
-  const oldAttempts=Math.max(Number(value.attempts)||0,(Number(value.checkedAttempts)||0)+oldSubmitted);
-  value.uncertainLegacyDailyCount=value.uncertainLegacyDailyCount||{attempts:oldAttempts,checkedAttempts:Number(value.checkedAttempts)||0,submittedAttempts:oldSubmitted,mistakes:Number(value.mistakes)||0};
-  value.progressByExercise=progress;
-  value.submittedByExercise=value.submittedByExercise&&typeof value.submittedByExercise==="object"?value.submittedByExercise:{};
-  value.legacySubmittedAttempts=Number.isFinite(Number(value.legacySubmittedAttempts))?Math.max(0,Number(value.legacySubmittedAttempts)):oldSubmitted;
-  value.answerCounterVersion=3;
-  value.dailyRepairVersion=9;
-  value.checkedAttempts=summary.checked;
-  value.mistakes=summary.mistakes;
-  value.submittedAttempts=value.legacySubmittedAttempts+dailySubmittedCount(value.submittedByExercise,value.progressByExercise);
-  value.attempts=value.checkedAttempts+value.submittedAttempts;
-  value.name=name;
-  // Firebase validates the whole daily row on every transaction. The v2→v3 migration must carry the required row timestamp.
-  value.updatedAt=Number(value.updatedAt)||eventAt;
-  return value;
- });
-}
-async function updateDailyLeaderboard(name,subject,eventAt,wrong,exercise,index,prompt,attemptId){
- if(!learningTimeIsOpen())return false;
- if(!db||!uid||!RANKED_NAMES.includes(name)||!["english","math"].includes(subject)||!exercise)return false;
- const {dayKey}=activityPeriodKeys(eventAt);if(!isWithinDailyCountWindow(eventAt,dayKey))return false;const path="learningDailyLeaderboard/"+dayKey+"/"+subject+"/"+name+"/"+uid,key=('task_'+String(index)).replace(/[^A-Za-z0-9_-]/g,'_');
- try{
-  await prepareDailyCounterV3(name,subject,eventAt,path);
-  await runTransaction(ref(db,path),current=>{
-   const value=current&&typeof current==="object"?{...current}:{name,attempts:0,mistakes:0,checkedAttempts:0,submittedAttempts:0,answerCounterVersion:3,progressByExercise:{},submittedByExercise:{},legacySubmittedAttempts:0};
-   if(Number(value.answerCounterVersion)!==3)return current;
-   const progress=Object.fromEntries(Object.entries(value.progressByExercise||{}).map(([id,item])=>[id,{...item,updatedAt:Number(item?.updatedAt)||eventAt}])),exerciseValue={...(progress[exercise]||{}),updatedAt:eventAt},items={...(exerciseValue.items||{})},old=items[key];
-   if(!old)items[key]={count:1,mistakes:wrong?1:0,answerIndex:String(index),updatedAt:eventAt};
-   else if(wrong&&!Number(old.mistakes))items[key]={...old,mistakes:1};
-   exerciseValue.items=items;
-   const values=Object.values(items);
-   exerciseValue.count=values.length;
-   exerciseValue.mistakes=values.reduce((sum,item)=>sum+(Number(item.mistakes)||0),0);
-   progress[exercise]=exerciseValue;
-   const totals=dailyProgressCounts(progress),submitted=dailySubmittedCount(value.submittedByExercise,value.progressByExercise);
-   value.progressByExercise=progress;
-   value.checkedAttempts=totals.checked;
-   value.mistakes=totals.mistakes;
-   value.submittedAttempts=Math.max(0,Number(value.legacySubmittedAttempts)||0)+submitted;
-   value.attempts=value.checkedAttempts+value.submittedAttempts;
-   value.answerCounterVersion=3;
-   value.name=name;
-   value.updatedAt=eventAt;
-   return value;
-  });
-  dailyLeaderboardSyncWarned=false;return true;
- }catch(e){console.warn("Tagesvergleich konnte nicht gespeichert werden:",e);if(!dailyLeaderboardSyncWarned){dailyLeaderboardSyncWarned=true;msg("Tagesvergleich konnte nicht gespeichert werden. Bitte die Firebase-Regeln für learningDailyLeaderboard prüfen.",true);}return false;}
-}
-async function updateDailySubmittedAnswers(name,subject,eventAt,exercise,answerKeys){
- const keys=[...new Set((answerKeys||[]).map(String).map(value=>value.trim()).filter(Boolean))];
- if(!keys.length||!db||!uid||!RANKED_NAMES.includes(name)||!["english","math"].includes(subject)||!exercise)return false;
- const {dayKey}=activityPeriodKeys(eventAt),path="learningDailyLeaderboard/"+dayKey+"/"+subject+"/"+name+"/"+uid;
- try{
-  await prepareDailyCounterV3(name,subject,eventAt,path);
-  await runTransaction(ref(db,path),current=>{
-   const value=current&&typeof current==="object"?{...current}:{name,attempts:0,mistakes:0,checkedAttempts:0,submittedAttempts:0,answerCounterVersion:3,progressByExercise:{},submittedByExercise:{},legacySubmittedAttempts:0};
-   if(Number(value.answerCounterVersion)!==3)return current;
-   value.progressByExercise=Object.fromEntries(Object.entries(value.progressByExercise||{}).map(([id,item])=>[id,{...item,updatedAt:Number(item?.updatedAt)||eventAt}]));const progress={...(value.submittedByExercise||{})},exerciseValue={...(progress[exercise]||{})},items={...(exerciseValue.items||{})};
-   for(const answerKey of keys){const key=dailyAnswerItemKey(answerKey,"submitted");if(!items[key])items[key]={count:1,answerIndex:String(answerKey)};}
-   exerciseValue.items=items;
-   exerciseValue.count=Object.keys(items).length;
-   progress[exercise]=exerciseValue;
-   const submitted=dailySubmittedCount(progress,value.progressByExercise),checked=dailyProgressCounts(value.progressByExercise);
-   value.submittedByExercise=progress;
-   value.checkedAttempts=checked.checked;
-   value.mistakes=checked.mistakes;
-   value.submittedAttempts=Math.max(0,Number(value.legacySubmittedAttempts)||0)+submitted;
-   value.attempts=value.checkedAttempts+value.submittedAttempts;
-   value.answerCounterVersion=3;
-   value.name=name;
-   value.updatedAt=Math.max(Number(value.updatedAt)||0,Number(eventAt)||Date.now());
-   return value;
-  });
-  dailyLeaderboardSyncWarned=false;return true;
- }catch(e){console.warn("Freie Antworten konnten nicht im Tagesvergleich gespeichert werden:",e);if(!dailyLeaderboardSyncWarned){dailyLeaderboardSyncWarned=true;msg("Tagesvergleich konnte nicht gespeichert werden. Bitte die Firebase-Regeln für learningDailyLeaderboard prüfen.",true);}return false;}
-}
-async function dailyCrownNames(subject){
- try{const {dayKey}=activityPeriodKeys(),snapshot=await get(ref(db,`learningDailyLeaderboard/${dayKey}/${subject}`)),totals={};for(const [name,byUid] of Object.entries(snapshot.val()||{})){if(!RANKED_NAMES.includes(name))continue;const canonical=byUid?.[ADMIN_UID],rows=canonical&&Number(canonical.dailyRepairVersion)>=8?[canonical]:Object.values(byUid||{});for(const row of rows){const t=dailyRowTotals(row),v=totals[name]||(totals[name]={name,attempts:0,checkedAttempts:0,mistakes:0});v.attempts+=t.attempts;v.checkedAttempts+=t.checkedAttempts;v.mistakes+=t.mistakes;}}applyDailyCounterOverride(totals,dayKey,subject);const rows=Object.values(totals).filter(x=>x.attempts>0);if(!rows.length)return new Set();rows.forEach(x=>x.rate=x.checkedAttempts?x.mistakes/x.checkedAttempts:Infinity);rows.sort((a,b)=>b.attempts-a.attempts||a.rate-b.rate);const lead=rows[0];return new Set(rows.filter(x=>x.attempts===lead.attempts&&x.rate===lead.rate).map(x=>x.name));}catch{return new Set();}
-}
-function applyDailyCrowns(subject,actionPrefix){void dailyCrownNames(subject).then(leaders=>{RANKED_NAMES.forEach((name,index)=>{const button=document.querySelector(`[data-action="${actionPrefix}${index}"]`);if(button)button.textContent=`${leaders.has(name)?'👑 ':''}${name}`;});});}
-function isoWeekDays(weekKey){const m=String(weekKey||'').match(/^(\d{4})-W(\d{2})$/);if(!m)return [];const year=Number(m[1]),week=Number(m[2]),jan4=new Date(Date.UTC(year,0,4)),weekday=jan4.getUTCDay()||7,monday=new Date(Date.UTC(year,0,4-(weekday-1)+(week-1)*7));return Array.from({length:7},(_,i)=>{const d=new Date(monday);d.setUTCDate(d.getUTCDate()+i);return `${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}-${String(d.getUTCDate()).padStart(2,'0')}`;});}
-function previousIsoWeek(weekKey){const first=isoWeekDays(weekKey)[0];if(!first)return '';const d=new Date(`${first}T12:00:00Z`);d.setUTCDate(d.getUTCDate()-7);return activityPeriodKeys(d.getTime()).weekKey;}
 function dailyRowTotals(row){
- const entries=Object.entries(row?.progressByExercise||{}).filter(([exercise])=>!isRemovedVocabBattleActivity(exercise)).map(([,item])=>item),stored=Math.max(Number(row?.attempts)||0,(Number(row?.checkedAttempts)||0)+(Number(row?.submittedAttempts)||0));
+ const entries=Object.entries(row?.progressByExercise||{}).filter(([exercise])=>!isRemovedVocabBattleActivity(exercise));
+ const stored=Math.max(Number(row?.attempts)||0,(Number(row?.checkedAttempts)||0)+(Number(row?.submittedAttempts)||0));
  if(Number(row?.answerCounterVersion)===3){
-  const checked=entries.reduce((sum,item)=>sum+Math.max(0,Math.floor(Number(item?.count)||0)),0),mistakes=entries.reduce((sum,item)=>sum+Math.max(0,Math.floor(Number(item?.mistakes)||0)),0),mappedSubmitted=dailySubmittedCount(row?.submittedByExercise,row?.progressByExercise),legacy=Math.max(0,Number(row?.legacySubmittedAttempts)||0);
-  return {attempts:checked+legacy+mappedSubmitted,checkedAttempts:checked,mistakes:Math.min(checked,mistakes)};
+  const checked=dailyProgressCounts(row?.progressByExercise||{}),mappedSubmitted=dailySubmittedCount(row?.submittedByExercise,row?.progressByExercise),legacyRaw=Math.max(0,Number(row?.legacySubmittedAttempts)||0),legacy=legacyRaw>=100?0:legacyRaw;
+  return {attempts:checked.checked+legacy+mappedSubmitted,checkedAttempts:checked.checked,mistakes:Math.min(checked.checked,checked.mistakes)};
  }
- const progress=entries.reduce((sum,item)=>sum+Math.max(0,Math.floor(Number(item?.count)||0)),0);
+ const progress=entries.reduce((sum,[,item])=>sum+Math.max(0,Math.floor(Number(item?.count)||0)),0);
  if(stored>=100&&Number(row?.answerCounterVersion)!==3)return {attempts:0,checkedAttempts:0,mistakes:0};
- const verified=Number(row?.answerCounterVersion)===2,hasChecked=Object.prototype.hasOwnProperty.call(row||{},"checkedAttempts")&&Number.isFinite(Number(row.checkedAttempts))&&Number(row.checkedAttempts)>=0,trusted=verified||hasChecked;
+ const verified=Number(row?.answerCounterVersion)===2,hasChecked=Object.prototype.hasOwnProperty.call(row||{},'checkedAttempts')&&Number.isFinite(Number(row.checkedAttempts))&&Number(row.checkedAttempts)>=0,trusted=verified||hasChecked;
  const checkedAttempts=Math.max(0,Number(trusted?row?.checkedAttempts:row?.attempts)||0),submittedAttempts=verified?Math.max(0,Number(row?.submittedAttempts)||0):0,mistakes=Math.min(checkedAttempts,Math.max(0,Number(row?.mistakes)||0));
  return {attempts:checkedAttempts+submittedAttempts,checkedAttempts,mistakes};
 }
@@ -403,12 +330,16 @@ function mergeDailyCounterRows(byUid,dayKey=''){
 }
 
 // A daily win is awarded once per calendar day using English and math learning answers, not battles.
+function dailyRowsForName(subjectData,name){
+ const rows=subjectData?.[name]||{},canonical=rows[ADMIN_UID];
+ return canonical&&Number(canonical.dailyRepairVersion)>=8?[canonical]:Object.values(rows);
+}
 function childLearningDailyBreakdown(days,weekKey=''){
  return (days||[]).map((data,index)=>{
   const dayKey=isoWeekDays(weekKey)[index]||'';
   const rows=RANKED_NAMES.map(name=>{
    let attempts=0,checkedAttempts=0,mistakes=0;
-   for(const subject of ['english','math'])for(const row of Object.values(data?.[subject]?.[name]||{})){
+   for(const subject of ['english','math'])for(const row of dailyRowsForName(data?.[subject],name)){
     const totals=dailyRowTotals(row);attempts+=totals.attempts;checkedAttempts+=totals.checkedAttempts;mistakes+=totals.mistakes;
    }
    
