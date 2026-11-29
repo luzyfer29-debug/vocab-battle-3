@@ -73,7 +73,7 @@ const app=document.querySelector('#app'),status=document.querySelector('#status'
 const names=['Luca','Talea','Nele'];
 const DAILY_COUNTER_OVERRIDES={'2026-11-03':{english:{Luca:{count:50,baselineAnswers:36},Talea:{count:6,baselineAnswers:4}}},'2026-11-05':{english:{Luca:{count:111,baselineAnswers:66}}},'2026-11-06':{english:{Luca:{count:26,baselineAnswers:26}}},'2026-11-15':{english:{Nele:{count:145,baselineAnswers:145}}}};
 const DAILY_WIN_EXCLUDED_DAYS={'2026-11-02':'Lern- und Battle-Antworten sind an diesem Tag nicht verlässlich getrennt; der Tagessieg wurde manuell Luca gutgeschrieben.'};
-const DAILY_WINNER_OVERRIDES={'2026-11-02':{Luca:1},'2026-11-13':{Luca:1}}; const DAILY_WINNER_DAY_OVERRIDES={'2026-11-02':['Luca'],'2026-11-03':['Luca'],'2026-11-04':['Luca'],'2026-11-05':['Luca'],'2026-11-06':['Luca'],'2026-11-07':['Talea'],'2026-11-09':['Talea'],'2026-11-10':['Luca']};
+const DAILY_WINNER_OVERRIDES={}; const DAILY_WINNER_DAY_OVERRIDES={'2026-11-02':['Luca'],'2026-11-03':['Luca'],'2026-11-04':['Luca'],'2026-11-05':['Luca'],'2026-11-06':['Luca'],'2026-11-07':['Talea'],'2026-11-09':['Talea'],'2026-11-10':['Luca'],'2026-11-13':['Luca']};
 const VOCAB_QUESTION_MS=20000,OTHER_QUESTION_MS=15000,REVEAL_MS=3000;
 let db,uid='',code='',role='',slot='',room=null,unsubscribe=null,solo=null;
 let clock=null,busy=false,previousStageKey='',lastClockText='';
@@ -237,14 +237,19 @@ function dailyProgressFromActivity(activity,dayKey){
  for(const [exercise,entry] of Object.entries(activity||{})){
   if(isRemovedVocabBattleActivity(exercise))continue;
   let exerciseUpdatedAt=0;const items={},checks=entry?.answerChecks&&typeof entry.answerChecks==="object"?entry.answerChecks:{},events=uniqueLearningAnswerEvents(entry?.answerEvents||{}),eventsByIndex=new Set();
+  const latestEventsByIndex=new Map();
   for(const [eventId,item] of Object.entries(events)){
    if(item?.attempted!==true||!String(item?.submittedAnswer||'').trim())continue;
-   const checkedAt=Number(item.checkedAt)||Number(item.eventAt)||0,wrongAt=Number(item.lastWrongAt)||0;exerciseUpdatedAt=Math.max(exerciseUpdatedAt,checkedAt);if(!isWithinDailyCountWindow(checkedAt,dayKey))continue;
-   const touchedToday=item.dayKey===dayKey||(checkedAt>0&&activityPeriodKeys(checkedAt).dayKey===dayKey);
-   if(!touchedToday)continue;
-   const key="attempt_"+String(eventId).replace(/[^A-Za-z0-9_-]/g,"_");
-   items[key]={count:1,mistakes:item.correct===false?1:(wrongAt>0&&activityPeriodKeys(wrongAt).dayKey===dayKey?1:0),answerIndex:String(item.index??"")};
-   if(item.index!==undefined)eventsByIndex.add(String(item.index));
+   const checkedAt=Number(item.checkedAt)||Number(item.eventAt)||0,wrongAt=Number(item.lastWrongAt)||0;
+   exerciseUpdatedAt=Math.max(exerciseUpdatedAt,checkedAt);if(!isWithinDailyCountWindow(checkedAt,dayKey))continue;
+   const touchedToday=item.dayKey===dayKey||(checkedAt>0&&activityPeriodKeys(checkedAt).dayKey===dayKey);if(!touchedToday)continue;
+   const index=String(item.index??eventId),old=latestEventsByIndex.get(index);
+   if(!old||checkedAt>=old.checkedAt)latestEventsByIndex.set(index,{item,checkedAt,wrongAt});
+  }
+  for(const [index,event] of latestEventsByIndex){
+   const {item,checkedAt,wrongAt}=event,key='attempt_'+dailyAnswerItemKey(index,item.prompt||item.topic||exercise);
+   items[key]={count:1,mistakes:item.correct===false||item._countHadWrong===true?1:(wrongAt>0&&activityPeriodKeys(wrongAt).dayKey===dayKey?1:0),answerIndex:index,updatedAt:checkedAt};
+   eventsByIndex.add(index);
   }
   for(const [index,item] of Object.entries(checks)){
    if(item?.attempted!==true||!String(item?.submittedAnswer||'').trim()||(item.eventId&&events[item.eventId]))continue;
@@ -261,7 +266,7 @@ function dailyProgressFromActivity(activity,dayKey){
    const touchedToday=item.dayKey===dayKey||(wrongAt>0&&activityPeriodKeys(wrongAt).dayKey===dayKey)||(resolvedAt>0&&activityPeriodKeys(resolvedAt).dayKey===dayKey);
    if(!touchedToday||!isWithinDailyCountWindow(wrongAt||resolvedAt,dayKey))continue;
    const key="legacy_"+dailyAnswerItemKey(index,item.prompt||item.topic||"");
-   items[key]={count:1,mistakes:wrongAt>0&&activityPeriodKeys(wrongAt).dayKey===dayKey?1:0};
+   items[key]={count:1,mistakes:wrongAt>0&&activityPeriodKeys(wrongAt).dayKey===dayKey?1:0,answerIndex:String(index),updatedAt:Math.max(wrongAt,resolvedAt)};
   }
   const vocabMatch=/^english_vocab_battle([1-3])$/.exec(exercise),liveAt=Number(entry?.live?.updatedAt)||Number(entry?.lastAt)||0;
   if(vocabMatch&&entry?.dayKey===dayKey&&liveAt>0&&activityPeriodKeys(liveAt).dayKey===dayKey){
@@ -272,61 +277,74 @@ function dailyProgressFromActivity(activity,dayKey){
     const q=questions[index],error=entry?.errorItems?.[String(index)],prompt=check?.prompt||q?.prompt||q?.q||q?.word||`Vokabeln ${battle+1} · Aufgabe ${index+1}`,key="legacy_"+dailyAnswerItemKey(index,prompt);
     const wrongAt=Number(check?.lastWrongAt||error?.lastWrongAt)||0,wrongToday=wrongAt>0&&activityPeriodKeys(wrongAt).dayKey===dayKey&&!isFalsePositiveResolvedLearningRecord(error);
     const mistakes=check?.attempted===true?Number(wrongToday):Number(error?.attempted===true&&wrongToday);
-    items[key]={count:1,mistakes};
+    items[key]={count:1,mistakes,answerIndex:String(index),updatedAt:liveAt};
    }
   }
-  const values=Object.values(items),count=values.length,mistakes=values.reduce((n,item)=>n+(Number(item.mistakes)||0),0);
+  const totals=dailyProgressCounts({[exercise]:{items}}),count=totals.checked,mistakes=totals.mistakes;
   if(count)progress[exercise]={count,mistakes,items,updatedAt:exerciseUpdatedAt||Date.now()};
  }
  return progress;
 }
+function dailyExerciseAnswerTotals(entry){
+ const items=entry?.items&&typeof entry.items==='object'?entry.items:null;
+ if(!items||Object.keys(items).length===0)return {checked:Math.max(0,Math.floor(Number(entry?.count)||0)),mistakes:Math.max(0,Math.floor(Number(entry?.mistakes)||0))};
+ const byIndex=new Map();
+ for(const [key,item] of Object.entries(items)){
+  if(Math.max(0,Math.floor(Number(item?.count)||0))<=0)continue;
+  const parsed=/^(?:legacy_|draft_|submitted_)?([0-9]+)_/.exec(key);
+  const index=item?.answerIndex!==undefined&&item?.answerIndex!==null&&String(item.answerIndex)!==''?String(item.answerIndex):(parsed?parsed[1]:key);
+  const updatedAt=Number(item?.updatedAt)||Number(item?.checkedAt)||0;
+  const candidate={updatedAt,mistakes:Number(item?.mistakes)>0?1:0},old=byIndex.get(index);
+  if(!old||updatedAt>old.updatedAt)byIndex.set(index,candidate);
+  else if(updatedAt===old.updatedAt)old.mistakes=Math.max(old.mistakes,candidate.mistakes);
+ }
+ return {checked:byIndex.size,mistakes:[...byIndex.values()].reduce((sum,item)=>sum+item.mistakes,0)};
+}
 function dailyProgressCounts(progress){
  let checked=0,mistakes=0;
- for(const item of Object.values(progress||{})){checked+=Math.max(0,Math.floor(Number(item?.count)||0));mistakes+=Math.max(0,Math.floor(Number(item?.mistakes)||0));}
+ for(const [exercise,entry] of Object.entries(progress||{})){
+  if(isRemovedVocabBattleActivity(exercise))continue;
+  const totals=dailyExerciseAnswerTotals(entry);checked+=totals.checked;mistakes+=totals.mistakes;
+ }
  return {checked,mistakes:Math.min(checked,mistakes)};
 }
 function dailySubmittedCount(progress,checkedProgress={}){
  let total=0;
  for(const [exercise,entry] of Object.entries(progress||{})){
   if(isRemovedVocabBattleActivity(exercise))continue;
-  const checkedAtByIndex={};
+  const checkedIndexes=new Set();
   for(const [key,item] of Object.entries(checkedProgress?.[exercise]?.items||{})){
-   const index=String(item?.answerIndex??(key.includes('_')?key.slice(0,key.lastIndexOf('_')):key));
-   const at=Number(item?.updatedAt)||Number(item?.checkedAt)||0;
-   checkedAtByIndex[index]=Math.max(checkedAtByIndex[index]||0,at);
+   if(Math.max(0,Math.floor(Number(item?.count)||0))<=0)continue;
+   const parsed=/^(?:legacy_|attempt_)?([0-9]+)_/.exec(key);
+   checkedIndexes.add(String(item?.answerIndex??(parsed?parsed[1]:key)));
   }
   const items=entry?.items&&typeof entry.items==='object'?entry.items:null;
   if(!items){total+=Math.max(0,Math.floor(Number(entry?.count)||0));continue;}
   const counted=new Set();
   for(const [key,item] of Object.entries(items)){
    if(Math.max(0,Math.floor(Number(item?.count)||0))<=0)continue;
-   const separator=key.lastIndexOf('_'),answerIndex=String(item?.answerIndex??(separator>0?key.slice(0,separator):key));
-   if(Object.prototype.hasOwnProperty.call(item,'answer')&&!String(item.answer||'').trim()&&key===dailyAnswerItemKey(answerIndex,'draft'))continue;
+   const parsed=/^(?:legacy_|draft_|submitted_)?([0-9]+)_/.exec(key);
+   const answerIndex=String(item?.answerIndex??(parsed?parsed[1]:key));
+   if(checkedIndexes.has(answerIndex))continue;
+   if(Object.prototype.hasOwnProperty.call(item,'answer')&&!String(item.answer||'').trim())continue;
    const updatedAt=Number(item?.updatedAt)||Number(entry?.updatedAt)||0;
-   if(updatedAt){
-    const itemDayKey=activityPeriodKeys(updatedAt).dayKey;
-    if(itemDayKey>=DAILY_COUNT_WINDOW_START_DAY&&!isWithinDailyCountWindow(updatedAt,itemDayKey))continue;
-   }
-   const checkedAt=Number(checkedAtByIndex[answerIndex])||0;
-   if(checkedAt&&updatedAt&&checkedAt>=updatedAt)continue;
-   if(checkedAt&&!updatedAt)continue;
-   if(counted.has(answerIndex))continue;
+   if(updatedAt){const itemDayKey=activityPeriodKeys(updatedAt).dayKey;if(itemDayKey>=DAILY_COUNT_WINDOW_START_DAY&&!isWithinDailyCountWindow(updatedAt,itemDayKey))continue;}
    counted.add(answerIndex);
   }
   total+=counted.size;
  }
  return total;
 }
-
 function dailyRowTotals(row){
- const entries=Object.entries(row?.progressByExercise||{}).filter(([exercise])=>!isRemovedVocabBattleActivity(exercise)).map(([,item])=>item),stored=Math.max(Number(row?.attempts)||0,(Number(row?.checkedAttempts)||0)+(Number(row?.submittedAttempts)||0));
+ const entries=Object.entries(row?.progressByExercise||{}).filter(([exercise])=>!isRemovedVocabBattleActivity(exercise));
+ const stored=Math.max(Number(row?.attempts)||0,(Number(row?.checkedAttempts)||0)+(Number(row?.submittedAttempts)||0));
  if(Number(row?.answerCounterVersion)===3){
-  const checked=entries.reduce((sum,item)=>sum+Math.max(0,Math.floor(Number(item?.count)||0)),0),mistakes=entries.reduce((sum,item)=>sum+Math.max(0,Math.floor(Number(item?.mistakes)||0)),0),mappedSubmitted=dailySubmittedCount(row?.submittedByExercise,row?.progressByExercise),legacy=Math.max(0,Number(row?.legacySubmittedAttempts)||0);
-  return {attempts:checked+legacy+mappedSubmitted,checkedAttempts:checked,mistakes:Math.min(checked,mistakes)};
+  const checked=dailyProgressCounts(row?.progressByExercise||{}),mappedSubmitted=dailySubmittedCount(row?.submittedByExercise,row?.progressByExercise),legacyRaw=Math.max(0,Number(row?.legacySubmittedAttempts)||0),legacy=legacyRaw>=100?0:legacyRaw;
+  return {attempts:checked.checked+legacy+mappedSubmitted,checkedAttempts:checked.checked,mistakes:Math.min(checked.checked,checked.mistakes)};
  }
- const progress=entries.reduce((sum,item)=>sum+Math.max(0,Math.floor(Number(item?.count)||0)),0);
+ const progress=entries.reduce((sum,[,item])=>sum+Math.max(0,Math.floor(Number(item?.count)||0)),0);
  if(stored>=100&&Number(row?.answerCounterVersion)!==3)return {attempts:0,checkedAttempts:0,mistakes:0};
- const verified=Number(row?.answerCounterVersion)===2,hasChecked=Object.prototype.hasOwnProperty.call(row||{},"checkedAttempts")&&Number.isFinite(Number(row.checkedAttempts))&&Number(row.checkedAttempts)>=0,trusted=verified||hasChecked;
+ const verified=Number(row?.answerCounterVersion)===2,hasChecked=Object.prototype.hasOwnProperty.call(row||{},'checkedAttempts')&&Number.isFinite(Number(row.checkedAttempts))&&Number(row.checkedAttempts)>=0,trusted=verified||hasChecked;
  const checkedAttempts=Math.max(0,Number(trusted?row?.checkedAttempts:row?.attempts)||0),submittedAttempts=verified?Math.max(0,Number(row?.submittedAttempts)||0):0,mistakes=Math.min(checkedAttempts,Math.max(0,Number(row?.mistakes)||0));
  return {attempts:checkedAttempts+submittedAttempts,checkedAttempts,mistakes};
 }
@@ -434,7 +452,7 @@ async function repairDailyAnswerCounters(dayKey){
    }
    if(Object.keys(items).length){target.items=items;target.count=Object.values(items).filter(item=>Number(item?.count)>0).length;target.updatedAt=Date.now();submittedByExercise[exercise]=target;}
   }
-  const submitted=dailySubmittedCount(submittedByExercise,progress),unverified=Math.max(0,...Object.values(existing).map(row=>(dayKey===activityDateKeys().dayKey&&Number(row?.answerCounterVersion)===3)?0:(Number(row?.unverifiedLegacyDailyCount)||Number(row?.attempts)||0))),computedAttempts=totals.checked+submitted,legacySubmitted=Math.max(0,unverified-computedAttempts);
+  const submitted=dailySubmittedCount(submittedByExercise,progress),unverified=Math.max(0,...Object.values(existing).map(row=>{const stored=Number(row?.answerCounterVersion)===3?Number(row?.legacySubmittedAttempts)||0:(Number(row?.unverifiedLegacyDailyCount)||Number(row?.attempts)||0);return stored>=100?0:Math.max(0,stored);})),computedAttempts=totals.checked+submitted,legacySubmitted=Math.max(0,unverified-computedAttempts);
   daily[subject]=daily[subject]||{};
   daily[subject][name]={"learning-activity":{name,attempts:computedAttempts+legacySubmitted,checkedAttempts:totals.checked,mistakes:totals.mistakes,submittedAttempts:submitted,legacySubmittedAttempts:legacySubmitted,answerCounterVersion:3,dailyRepairVersion:14,progressByExercise:progress,submittedByExercise,unverifiedLegacyDailyCount:unverified}};
  }
@@ -445,7 +463,7 @@ async function repairDailyAnswerCounters(dayKey){
   const priorRows=Object.values(rows),unverified=Math.max(0,...priorRows.map(row=>Number(row?.unverifiedLegacyDailyCount)||Number(row?.attempts)||0));
   daily[subject]=daily[subject]||{};daily[subject][name]={...rows,"manual-today":{name,attempts:adjustment,checkedAttempts:0,mistakes:0,submittedAttempts:0,legacySubmittedAttempts:adjustment,answerCounterVersion:3,dailyRepairVersion:8,manualDailyOverride:true,manualCount:count,baselineAnswers,unverifiedLegacyDailyCount:unverified,progressByExercise:{},submittedByExercise:{}}};
  }
- if(dayKey===activityDateKeys().dayKey){
+ {
   const writes=[];
   for(const subject of ["english","math"])for(const name of names){
    const canonical=daily?.[subject]?.[name]?.["learning-activity"];
@@ -453,7 +471,7 @@ async function repairDailyAnswerCounters(dayKey){
   }
   const writeResults=await Promise.all(writes.map(write=>write.then(()=>null,error=>{console.warn("Kanonischer Tageswert konnte nicht gespeichert werden:",error);return String(error?.code||error?.message||error);})));
   const writeErrors=writeResults.filter(Boolean);
-  status.textContent=writeErrors.length?("Tageswerte nicht synchronisiert: "+writeErrors.join("; ")):"Tageswerte synchronisiert.";
+  if(dayKey===activityDateKeys().dayKey)status.textContent=writeErrors.length?("Tageswerte nicht synchronisiert: "+writeErrors.join("; ")):"Tageswerte synchronisiert.";
  }
  return daily;
 }
@@ -575,8 +593,8 @@ async function showRefereeDailyWeekly(){
  const {dayKey,weekKey}=activityDateKeys(),dateLabel=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',dateStyle:'full'}).format(new Date());
  app.innerHTML=card('<h2>🏆 Tages- und Wochenwertung</h2><p>Wertungen werden geladen …</p>')+card(btn('Zurück zum Schiedsrichter-Menü','home','alt'));
  try{
-  const repairedDaily=await repairDailyAnswerCounters(dayKey);const [todaySnap,loadedWeekDays]=await Promise.all([get(ref(db,`learningDailyLeaderboard/${dayKey}`)),loadWeekLearningRows(weekKey,false)]);
-  const today=todaySnap.val()||{};for(const subject of ["english","math"])for(const name of names)if(repairedDaily?.[subject]?.[name])today[subject]={...(today[subject]||{}),[name]:repairedDaily[subject][name]};const weekDays=loadedWeekDays.map((day,index)=>isoWeekDays(weekKey)[index]===dayKey?today:day);
+  const weekDates=isoWeekDays(weekKey),repairedWeekDays=await Promise.all(weekDates.map(day=>repairDailyAnswerCounters(day))),weekSnapshots=await Promise.all(weekDates.map(day=>get(ref(db,`learningDailyLeaderboard/${day}`))));
+  const weekDays=weekSnapshots.map((snapshot,index)=>repairedWeekDays[index]||snapshot.val()||{}),today=weekDays[weekDates.indexOf(dayKey)]||{};
   const dailyHtml=subject=>{
    const data=today[subject]||{};
    const rows=names.map(name=>{let attempts=0,checkedAttempts=0,mistakes=0;const childRows=dailyRowsForName(data,name);for(const row of childRows){const totals=dailyRowTotals(row);attempts+=totals.attempts;checkedAttempts+=totals.checkedAttempts;mistakes+=totals.mistakes;}return {name,attempts,checkedAttempts,mistakes,manualDailyOverride:childRows.some(row=>row?.manualDailyOverride),rate:checkedAttempts?mistakes/checkedAttempts:null};}).sort((a,b)=>b.attempts-a.attempts||(a.rate??Infinity)-(b.rate??Infinity)||names.indexOf(a.name)-names.indexOf(b.name));
