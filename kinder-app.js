@@ -181,7 +181,7 @@ function activityPeriodKeys(timestamp=Date.now()){
  const weekYear=date.getUTCFullYear(),yearStart=new Date(Date.UTC(weekYear,0,1)),week=Math.ceil((((date-yearStart)/86400000)+1)/7);
  return {dayKey:`${parts.year}-${parts.month}-${parts.day}`,weekKey:`${weekYear}-W${String(week).padStart(2,'0')}`};
 }
-function isoWeekDays(weekKey){const match=String(weekKey||'').match(/^(\\d{4})-W(\\d{2})$/);if(!match)return [];const year=Number(match[1]),week=Number(match[2]),jan4=new Date(Date.UTC(year,0,4)),weekday=jan4.getUTCDay()||7,monday=new Date(Date.UTC(year,0,4-(weekday-1)+(week-1)*7));return Array.from({length:7},(_,i)=>{const d=new Date(monday);d.setUTCDate(d.getUTCDate()+i);return `${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}-${String(d.getUTCDate()).padStart(2,'0')}`;});}
+function isoWeekDays(weekKey){const match=String(weekKey||'').match(/^(\d{4})-W(\d{2})$/);if(!match)return [];const year=Number(match[1]),week=Number(match[2]),jan4=new Date(Date.UTC(year,0,4)),weekday=jan4.getUTCDay()||7,monday=new Date(Date.UTC(year,0,4-(weekday-1)+(week-1)*7));return Array.from({length:7},(_,i)=>{const d=new Date(monday);d.setUTCDate(d.getUTCDate()+i);return `${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}-${String(d.getUTCDate()).padStart(2,'0')}`;});}
 let dailyLeaderboardSyncWarned=false;
 const falsePositiveCleanupDone=new Set();
 function dailyAnswerItemKey(index,prompt){
