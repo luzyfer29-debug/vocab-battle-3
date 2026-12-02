@@ -1144,6 +1144,16 @@ const UNIT2_VOCAB_DATA={
  }
 };
 const UNIT2_VOCAB_IMAGES=['station2-plaster.png','station2-bandage.jpg','station2-ambulance.jpg','station2-tooth.png','station2-tablet.png','station2-cast.jpg'];
+const UNIT2_SPORT_CATEGORIES=[
+ ['swimming','canoeing','rafting','surfing','sailing','diving','kayaking','rowing','water skiing','waterskiing','windsurfing','wakeboarding','paddleboarding','snorkelling','snorkeling','water polo'],
+ ['football','soccer','rugby','netball','basketball','volleyball','handball','tennis','table tennis','ping pong','baseball','softball','cricket','golf','squash','badminton','field hockey','hockey','water polo'],
+ ['skiing','snowboarding','cross-country skiing','cross country skiing','ice skating','figure skating','speed skating','sledging','sledding','bobsleigh','bobsled','curling','biathlon','snowshoeing','ice hockey']
+];
+function unit2SportFits(index,value){
+ const category=index<3?0:index<6?1:2,answer=unit2VocabNormalize(value);
+ return UNIT2_SPORT_CATEGORIES[category].some(word=>unit2VocabNormalize(word)===answer);
+}
+
 let unit2VocabSyncTimer=null,unit2VocabActive={station:0,task:0};
 function unit2VocabKey(station,task){return 'vb2_unit2_vocab_'+soloName+'_station'+station+'_task'+task;}
 function unit2VocabState(station,task){
@@ -1234,7 +1244,7 @@ async function unit2VocabCheck(station,task){
  const exercise='english_unit2_vocab_station'+station+'_task'+task,topic='Englisch Unit 2 · Vocabulary · Station '+station+' · Aufgabe '+task;let saveFailed=false;
  for(let index=0;index<state.answers.length;index++){
   const submitted=String(state.answers[index]||'').trim();if(!submitted)continue;
-  const accepted=data.accepted[index],correct=accepted.some(answer=>unit2VocabNormalize(answer)===unit2VocabNormalize(submitted));
+  const accepted=data.accepted[index],correct=station===1&&task===1?unit2SportFits(index,submitted):accepted.some(answer=>unit2VocabNormalize(answer)===unit2VocabNormalize(submitted));
   const saved=await recordLearningError(soloName,'english',exercise,index,topic,{prompt:data.prompts[index],accepted,submittedAnswer:submitted,runId:state.runId},correct,state.times[index]||Date.now());
   if(!saved)saveFailed=true;state.results[index]=correct;
  }
