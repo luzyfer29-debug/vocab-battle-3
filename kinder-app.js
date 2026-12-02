@@ -1372,6 +1372,15 @@ function unit2GrammarTouch(station,task,state){
  const data=UNIT2_GRAMMAR_DATA[station][task],activity='english_unit2_grammar_station'+station+'_task'+task;
  touchLearningActivity(soloName,activity,{taskTitle:'Englisch Unit 2 · Grammatik · Station '+station+' · Aufgabe '+task,done:unit2GrammarFilled(state),total:data.prompts.length,status:'Eingaben live gespeichert',draftAnswers:state.answers,draftUpdatedAt:state.times,draftPrompts:data.prompts});
 }
+async function syncSavedUnit2GrammarDrafts(name){
+ if(!db||!uid||!SOLO_NAMES.includes(name))return;
+ for(const station of [1,2])for(const task of Object.keys(UNIT2_GRAMMAR_DATA[station]||{}).map(Number)){
+  const state=unit2GrammarState(station,task),answers=countableDailyDraftAnswers({draftAnswers:state.answers,draftUpdatedAt:state.times});
+  if(!answers.length)continue;
+  const exercise='english_unit2_grammar_station'+station+'_task'+task;
+  await updateDailyDraftAnswers(name,'english',Date.now(),exercise,answers);
+ }
+}
 function unit2GrammarCollect(station,task){
  if(!soloName)return;
  const state=unit2GrammarState(station,task);
@@ -3270,7 +3279,7 @@ async function initializeFirebase(){
   ({getAuth,signInAnonymously,onAuthStateChanged}=authModule);
   ({getDatabase,ref,onValue,get,set,update,runTransaction,remove}=databaseModule);
   const fb=initializeApp(firebaseConfig);auth=getAuth(fb);db=getDatabase(fb);
-  onAuthStateChanged(auth,u=>{if(u){uid=u.uid;watchResets();}else{uid='';resetReady=false;if(resetUnsubscribe){resetUnsubscribe();resetUnsubscribe=null;}ensureFirebaseAuth().catch(e=>msg('Anmeldung fehlgeschlagen: '+e.message,true));}});
+  onAuthStateChanged(auth,u=>{if(u){uid=u.uid;watchResets();void syncSavedUnit2GrammarDrafts(soloName);}else{uid='';resetReady=false;if(resetUnsubscribe){resetUnsubscribe();resetUnsubscribe=null;}ensureFirebaseAuth().catch(e=>msg('Anmeldung fehlgeschlagen: '+e.message,true));}});
  }catch(e){
   resetReady=true;
   status.innerHTML='<p class="muted">Online-Funktionen sind derzeit nicht verfügbar. Der Lernbereich bleibt geöffnet.</p>';
