@@ -459,6 +459,7 @@ function learningActivityIds(subject){
   'english_listening',...[1,2,3,4,5].map(n=>'english_listening_danny_task'+n),'english_reading',...WRITING_TASKS.map((_,index)=>`english_writing_task${index+1}`),
   ...unit2LearningActivityIds()
  ];
+ if(subject==='french')return ['french_vocab_unit1','french_map'];
  return [
   ...[1,2,3,4].map(n=>`math_rational_battle${n}`),'math_rational_cards','math_exam','math_rational_exam',
   'math_proportional_practice',...[1,2,3].map(n=>`math_proportional_exam${n}`),
@@ -467,7 +468,7 @@ function learningActivityIds(subject){
  ];
 }
 async function loadChildTaskProgress(days){
- const daySet=new Set(days||[]),exercises=[...new Set([...learningActivityIds('english'),...learningActivityIds('math')])],children=await Promise.all(SOLO_NAMES.map(async name=>{
+ const daySet=new Set(days||[]),exercises=[...new Set([...learningActivityIds('english'),...learningActivityIds('math'),...learningActivityIds('french')])],children=await Promise.all(SOLO_NAMES.map(async name=>{
   try{return [name,(await get(ref(db,`learningActivity/${uid}/${name}`))).val()||{}];}
   catch(error){console.warn('Lernaufgaben konnten nicht geladen werden:',name,error);return [name,{}];}
  }));
@@ -620,7 +621,7 @@ async function showChildDailyWeeklyOverview(){
   const childUsageName=SOLO_NAMES.includes(appUsageName)?appUsageName:(SOLO_NAMES.includes(soloName)?soloName:mathName);
   let appUsageHtml='';
   if(SOLO_NAMES.includes(childUsageName)){
-   const usageExercises=[...new Set([...learningActivityIds('english'),...learningActivityIds('math')])],usageSnapshots=await Promise.all(usageExercises.map(async exercise=>{try{return await get(ref(db,`learningActivity/${uid}/${childUsageName}/${exercise}`));}catch(error){console.warn('App-Zeit-Eintrag konnte nicht gelesen werden:',exercise,error);return null;}})),usageDays={};
+   const usageExercises=[...new Set([...learningActivityIds('english'),...learningActivityIds('math'),...learningActivityIds('french')])],usageSnapshots=await Promise.all(usageExercises.map(async exercise=>{try{return await get(ref(db,`learningActivity/${uid}/${childUsageName}/${exercise}`));}catch(error){console.warn('App-Zeit-Eintrag konnte nicht gelesen werden:',exercise,error);return null;}})),usageDays={};
    for(const snapshot of usageSnapshots){const exercise=snapshot?.val();for(const [day,value] of Object.entries(exercise?.appUsageByDay||{}))usageDays[day]=(usageDays[day]||0)+(Number(value)||0);}
    const todayKey=activityPeriodKeys().dayKey,dateParts=todayKey.split('-').map(Number),todayUtc=new Date(Date.UTC(dateParts[0],dateParts[1]-1,dateParts[2]));
    const usageDateKeys=Array.from({length:7},(_,index)=>{const day=new Date(todayUtc);day.setUTCDate(day.getUTCDate()-(6-index));return day.toISOString().slice(0,10);});
