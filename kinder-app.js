@@ -380,6 +380,39 @@ async function updateDailyActivityProgress(name,subject,exercise,eventAt,state){
  const dayKey=activityPeriodKeys(eventAt).dayKey,answers=state.draftAnswers.map((answer,index)=>({index,answer:String(answer||''),updatedAt:Number(state.draftUpdatedAt[index])||0})).filter(item=>item.updatedAt>0&&activityPeriodKeys(item.updatedAt).dayKey===dayKey&&isWithinDailyCountWindow(item.updatedAt,dayKey));
  if(answers.length)await updateDailyDraftAnswers(name,subject,eventAt,exercise,answers);
 }
+async function prepareDailyCounterV3(name,subject,eventAt,path){
+ if(!db||!uid||!RANKED_NAMES.includes(name)||!['english','math'].includes(subject)||!learningTimeIsOpen(eventAt))return false;
+ try{
+  await runTransaction(ref(db,path),current=>{
+   if(Number(current?.answerCounterVersion)===3)return current;
+   const value=current&&typeof current==='object'?{...current}:{};
+   const previousAttempts=Math.max(Number(value.attempts)||0,(Number(value.checkedAttempts)||0)+(Number(value.submittedAttempts)||0));
+   return {...value,name,attempts:previousAttempts,mistakes:Math.min(previousAttempts,Math.max(0,Number(value.mistakes)||0)),checkedAttempts:0,submittedAttempts:0,answerCounterVersion:3,progressByExercise:{},submittedByExercise:{},legacySubmittedAttempts:previousAttempts,updatedAt:eventAt};
+  });
+  return true;
+ }catch(error){console.warn('Tageszähler konnte nicht vorbereitet werden:',error);return false;}
+}
+async function updateDailyLeaderboard(name,subject,eventAt,isMistake,exercise,index,prompt,countRunKey){
+ if(!learningTimeIsOpen(eventAt)||!db||!uid||!RANKED_NAMES.includes(name)||!['english','math'].includes(subject)||!exercise)return false;
+ const dayKey=activityPeriodKeys(eventAt).dayKey;if(!isWithinDailyCountWindow(eventAt,dayKey))return false;
+ const path='learningDailyLeaderboard/'+dayKey+'/'+subject+'/'+name+'/'+uid;
+ try{
+  if(!await prepareDailyCounterV3(name,subject,eventAt,path))return false;
+  await runTransaction(ref(db,path),current=>{
+   if(!current||Number(current.answerCounterVersion)!==3)return current;
+   const value={...current},progress={...(value.progressByExercise||{})},entry={...(progress[exercise]||{})},items={...(entry.items||{})};
+   const answerIndex=String(index),key='attempt_'+dailyAnswerItemKey(answerIndex,prompt),previous=items[key]||{};
+   items[key]={count:1,mistakes:isMistake||Number(previous.mistakes)>0?1:0,answerIndex,updatedAt:eventAt,runKey:String(countRunKey||'')};
+   entry.items=items;entry.count=Object.values(items).reduce((sum,item)=>sum+(Number(item?.count)>0?1:0),0);entry.updatedAt=eventAt;progress[exercise]=entry;
+   const checked=dailyProgressCounts(progress),submitted=dailySubmittedCount(value.submittedByExercise,progress);
+   value.progressByExercise=progress;value.checkedAttempts=checked.checked;value.mistakes=checked.mistakes;
+   value.submittedAttempts=Math.max(0,Number(value.legacySubmittedAttempts)||0)+submitted;
+   value.attempts=value.checkedAttempts+value.submittedAttempts;value.updatedAt=eventAt;value.name=name;value.answerCounterVersion=3;
+   return value;
+  });
+  return true;
+ }catch(error){console.warn('Antwort konnte nicht in die Tageswertung übernommen werden:',error);return false;}
+}
 async function updateDailyDraftAnswers(name,subject,eventAt,exercise,answers){
  if(!learningTimeIsOpen())return false;
  if(!answers?.length||!db||!uid||!RANKED_NAMES.includes(name)||!['english','math'].includes(subject)||!exercise)return false;
