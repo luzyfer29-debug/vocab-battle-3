@@ -1324,7 +1324,7 @@ function unit2GrammarTaskContent(station,task,state){
  if(station===1&&task===2){
   const starts=['Last week Mark’s class went on a school trip. They tried outdoor rock climbing. Everyone was','Their instructor told them that climbing is a','sport if you aren’t','So the students borrowed helmets and other equipment to keep them','Then they started to climb','After some time they were all','“Oh, look at the weather,” the instructor said. “It’s going to rain','The students ate their sandwiches','and climbed down again. Everything went','and they got back home'];
   const hints=['(excited).','(dangerous)','(careful).','(safe).','(slow).','(hungry).','(heavy) soon. Let’s go back!','(quick)','(good)','(safe).'];
-  return '<div class="u2-grammar-picture-layout"><img src="grammar1-task3.jpg" alt="A climber on a rock face"><div>'+starts.map((line,i)=>'<div class="u2-grammar-line">'+line+' '+field(i,false)+' <span class="muted">'+hints[i]+'</span></div>').join('')+'</div></div>';
+  return '<div>'+starts.map((line,i)=>'<div class="u2-grammar-line">'+line+' '+field(i,false)+' <span class="muted">'+hints[i]+'</span></div>').join('')+'</div>';
  }
  if(station===1&&task===3){
   const starts=['1. Beth enjoyed','2. Mark hurt','3. The rugby players watched','4. This morning I made','5. Teacher: “Did you do your homework','6. We made','7. Laura and her friend haven’t seen'];
