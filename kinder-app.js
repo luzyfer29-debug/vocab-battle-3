@@ -1380,7 +1380,7 @@ async function unit2GrammarCheck(station,task){
  state.checked=true;unit2GrammarSave(station,task,state);unit2GrammarTouch(station,task,state);unit2GrammarOpenTask(station,task);
  if(saveFailed)msg('Die Antworten wurden angezeigt, aber nicht alle Ergebnisse konnten online gespeichert werden. Bitte Verbindung prüfen.',true);
 }
-function unit2GrammarMenu(){
+function unit2GrammarMenu(station){
  if(!soloName){soloChooseName();return;}
  app.innerHTML=card('<h2>🇬🇧 Englisch · Unit 2 · Grammatik · Station '+station+'</h2><p>Wähle die Aufgabe. Die Bilder und Wortkästen aus dem Arbeitsblatt bleiben sichtbar; die blauen Lösungen sind ausgeblendet.</p>'+Object.keys(UNIT2_GRAMMAR_DATA[station]).map(task=>{const data=UNIT2_GRAMMAR_DATA[station][task],state=unit2GrammarState(station,Number(task));return '<div class="player"><strong>Aufgabe '+task+' · '+esc(data.title)+'</strong><p class="muted">'+unit2GrammarFilled(state)+' von '+data.prompts.length+' Antworten eingetragen</p>'+btn('Aufgabe '+task,'u2GrammarTask'+station+'_'+task)+'</div>';}).join(''))+card(btn('Zurück zu Englisch · Unit 2','englishUnit2','alt'));
 }
