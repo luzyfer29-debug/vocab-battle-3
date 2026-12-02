@@ -3241,22 +3241,7 @@ document.addEventListener('focusout',e=>{if(!learningTimeIsOpen())return;if(e.ta
 window.addEventListener('pagehide',()=>{if(learningTimeIsOpen())grammarCollect();});
 for(const eventName of ['pointerdown','keydown','input','change'])document.addEventListener(eventName,appUsageMarkActive,true);document.addEventListener('visibilitychange',()=>appUsageTick(document.visibilityState==='hidden'));window.addEventListener('pagehide',()=>appUsageTick(true));setInterval(()=>appUsageTick(),15000);
 let childLearningWindowState=learningTimeIsOpen();setInterval(()=>{const open=learningTimeIsOpen();if(open!==childLearningWindowState){childLearningWindowState=open;appUsageTick(true);home();}},10000);
-function installActiveChildBanner(){
- const draw=()=>{
-  if(!app||!app.isConnected||app.querySelector('#active-child-profiles'))return;
-  const text=app.textContent||'';
-  if(/Wer lernt gerade\?|Wer lernt Französisch\?|Wähle deinen Namen/i.test(text))return;
-  const englishName=SOLO_NAMES.includes(localStorage.getItem('vb2solo_name'))?localStorage.getItem('vb2solo_name'):'noch nicht gewählt';
-  const selectedMath=SOLO_NAMES.includes(localStorage.getItem('vb2math_name'))?localStorage.getItem('vb2math_name'):'noch nicht gewählt';
-  const row=(label,name,action)=>'<div class="learner-profile-row"><span>'+label+': <strong>'+esc(name)+'</strong></span><button type="button" data-action="'+action+'" style="width:auto!important;min-width:92px;min-height:40px;padding:8px 10px;margin:0;white-space:nowrap">Wechseln</button></div>';
-  const html='<section class="card" id="active-child-profiles" style="border:1px solid rgba(48,239,255,.55);padding:10px 12px;margin-bottom:12px"><style>#active-child-profiles{display:grid;gap:8px}#active-child-profiles>strong{font-size:16px;margin:0}#active-child-profiles .learner-profile-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px}#active-child-profiles .learner-profile-row span{min-width:0;line-height:1.35;overflow-wrap:anywhere}</style><strong>👤 Aktive Lernprofile</strong>'+row('🇬🇧 Englisch · 🇫🇷 Französisch',englishName,'soloChangeName')+row('🧮 Mathe',selectedMath,'mathChangeName')+'</section>';
-  app.insertAdjacentHTML('afterbegin',html);
- };
- const observer=new MutationObserver(draw);
- observer.observe(app,{childList:true,subtree:true});
- draw();
-}
-installActiveChildBanner();appUsageSetName(soloName||mathName);home();
+appUsageSetName(soloName||mathName);home();
 firebaseInitPromise=initializeFirebase();
 
 async function ensureFirebaseAuth(){
