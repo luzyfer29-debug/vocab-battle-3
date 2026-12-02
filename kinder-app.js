@@ -3255,7 +3255,7 @@ function installActiveChildBanner(){
  observer.observe(app,{childList:true,subtree:true});
  draw();
 }
-appUsageSetName(soloName||mathName);home();
+installActiveChildBanner();appUsageSetName(soloName||mathName);home();
 firebaseInitPromise=initializeFirebase();
 
 async function ensureFirebaseAuth(){
