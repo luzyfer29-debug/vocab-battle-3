@@ -65,6 +65,19 @@ function periodKeys(timestamp) {
   const week = Math.ceil((((date - new Date(Date.UTC(year, 0, 1))) / 86400000) + 1) / 7);
   return { dayKey: `${parts.year}-${parts.month}-${parts.day}`, weekKey: `${year}-W${String(week).padStart(2, "0")}` };
 }
+function saveProgressForDay(value, dayKey, live, exercise) {
+  const byDay = value.progressByDay && typeof value.progressByDay === "object" ? { ...value.progressByDay } : {};
+  const previous = byDay[dayKey] && typeof byDay[dayKey] === "object" ? byDay[dayKey] : {};
+  const done = Math.max(Number(previous.done) || 0, Number(live.done) || 0);
+  const total = Number(live.total) || Number(previous.total) || 0;
+  byDay[dayKey] = {
+    ...previous, ...live, exercise,
+    done, total,
+    status: total > 0 && done >= total ? "Runde abgeschlossen" : String(live.status || previous.status || "In Bearbeitung"),
+    updatedAt: Number(live.updatedAt) || Date.now()
+  };
+  value.progressByDay = Object.fromEntries(Object.entries(byDay).sort(([a], [b]) => a.localeCompare(b)).slice(-14));
+}
 async function syncActivity(newSession = false) {
   if (!run || !currentName || !names.includes(currentName)) return;
   const now = Date.now();
@@ -109,6 +122,7 @@ async function syncActivity(newSession = false) {
       if (newSession) { value.dayCount = (Number(value.dayCount) || 0) + 1; value.weekCount = (Number(value.weekCount) || 0) + 1; }
       value.lastAt = now;
       value.live = live;
+      saveProgressForDay(value, dayKey, live, 'french_vocab_unit1');
       value.answerChecks = answerChecks;
       value.errorItems = { ...(value.errorItems || {}) };
       for (const entry of run.answers) {
@@ -296,7 +310,7 @@ async function syncMapActivity(newSession=false){
    const v=cur&&typeof cur==="object"?{...cur}:{};
    if(v.dayKey!==dayKey){v.dayKey=dayKey;v.dayCount=0;}if(v.weekKey!==weekKey){v.weekKey=weekKey;v.weekCount=0;}
    if(newSession){v.dayCount=(Number(v.dayCount)||0)+1;v.weekCount=(Number(v.weekCount)||0)+1;}
-   v.lastAt=now;v.live=live;v.answerChecks={...(v.answerChecks||{}),...answerChecks};v.errorItems={...(v.errorItems||{})};
+   v.lastAt=now;v.live=live;saveProgressForDay(v,dayKey,live,'french_map');v.answerChecks={...(v.answerChecks||{}),...answerChecks};v.errorItems={...(v.errorItems||{})};
    mapRun.answers.forEach((x,i)=>{if(x.correct)return;const q=franceMapQuestions[mapRun.queue[i]],idx=mapRun.sessionId+"_"+i;v.errorItems[idx]={subject:"french",topic:"Französisch · Karte Frankreich",prompt:q.p,submittedAnswer:x.answer,answer:q.a[0],count:1,lastWrongAt:x.updatedAt,dayKey,weekKey};});
    v.sessions=Array.isArray(v.sessions)?[...v.sessions]:[];const session={sessionId:mapRun.sessionId,startedAt:mapRun.startedAt||now,lastAt:now,live};
    const n=v.sessions.findIndex(x=>x.sessionId===session.sessionId);if(n>=0)v.sessions[n]=session;else v.sessions.push(session);v.sessions=v.sessions.slice(-100);return v;
