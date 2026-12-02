@@ -442,8 +442,9 @@ async function loadChildTaskProgress(days){
  for(const [name,activityRows] of children)for(const exercise of exercises){
   const value=activityRows?.[exercise];if(!value)continue;
   const byDay=value.progressByDay&&typeof value.progressByDay==='object'?value.progressByDay:{};
-  const found=Object.entries(byDay).filter(([day])=>daySet.has(day)).map(([day,state])=>({day,name,exercise,state}));
-  if(!found.length&&value.live?.updatedAt){const day=activityPeriodKeys(value.live.updatedAt).dayKey;if(daySet.has(day))found.push({day,name,exercise,state:value.live});}
+  const hasWork=state=>Number(state?.done)>0||(Array.isArray(state?.draftAnswers)&&state.draftAnswers.some(answer=>String(answer||'').trim()));
+  const found=Object.entries(byDay).filter(([day,state])=>daySet.has(day)&&hasWork(state)).map(([day,state])=>({day,name,exercise,state}));
+  if(!found.length&&value.live?.updatedAt){const day=activityPeriodKeys(value.live.updatedAt).dayKey;if(daySet.has(day)&&hasWork(value.live))found.push({day,name,exercise,state:value.live});}
   rows.push(...found);
  }
  return rows.sort((a,b)=>a.day.localeCompare(b.day)||SOLO_NAMES.indexOf(a.name)-SOLO_NAMES.indexOf(b.name)||a.exercise.localeCompare(b.exercise));
