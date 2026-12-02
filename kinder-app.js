@@ -3241,6 +3241,20 @@ document.addEventListener('focusout',e=>{if(!learningTimeIsOpen())return;if(e.ta
 window.addEventListener('pagehide',()=>{if(learningTimeIsOpen())grammarCollect();});
 for(const eventName of ['pointerdown','keydown','input','change'])document.addEventListener(eventName,appUsageMarkActive,true);document.addEventListener('visibilitychange',()=>appUsageTick(document.visibilityState==='hidden'));window.addEventListener('pagehide',()=>appUsageTick(true));setInterval(()=>appUsageTick(),15000);
 let childLearningWindowState=learningTimeIsOpen();setInterval(()=>{const open=learningTimeIsOpen();if(open!==childLearningWindowState){childLearningWindowState=open;appUsageTick(true);home();}},10000);
+function installActiveChildBanner(){
+ const draw=()=>{
+  if(!app||!app.isConnected||app.querySelector('#active-child-profiles'))return;
+  const text=app.textContent||'';
+  if(/Wer lernt gerade\?|Wer lernt Französisch\?|Wähle deinen Namen/i.test(text))return;
+  const englishName=SOLO_NAMES.includes(localStorage.getItem('vb2solo_name'))?localStorage.getItem('vb2solo_name'):'noch nicht gewählt';
+  const selectedMath=SOLO_NAMES.includes(localStorage.getItem('vb2math_name'))?localStorage.getItem('vb2math_name'):'noch nicht gewählt';
+  const html='<section class="card" id="active-child-profiles" style="border:1px solid rgba(48,239,255,.55);padding:12px 14px"><strong>👤 Aktive Lernprofile</strong><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;margin-top:8px"><div><span>🇬🇧 Englisch · 🇫🇷 Französisch: <b>'+esc(englishName)+'</b></span>'+btn(englishName==='noch nicht gewählt'?'Namen auswählen':'Kind wechseln','soloChangeName','alt')+'</div><div><span>🧮 Mathe: <b>'+esc(selectedMath)+'</b></span>'+btn(selectedMath==='noch nicht gewählt'?'Namen auswählen':'Kind wechseln','mathChangeName','alt')+'</div></div><small class="muted">Die Antworten werden dem jeweils angezeigten Namen zugeordnet.</small></section>';
+  app.insertAdjacentHTML('afterbegin',html);
+ };
+ const observer=new MutationObserver(draw);
+ observer.observe(app,{childList:true,subtree:true});
+ draw();
+}
 appUsageSetName(soloName||mathName);home();
 firebaseInitPromise=initializeFirebase();
 
