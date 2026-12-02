@@ -477,9 +477,10 @@ async function loadChildTaskProgress(days){
   const value=activityRows?.[exercise];if(!value)continue;
   const byDay=value.progressByDay&&typeof value.progressByDay==='object'?value.progressByDay:{};
   const hasWork=state=>Number(state?.done)>0||(Array.isArray(state?.draftAnswers)&&state.draftAnswers.some(answer=>String(answer||'').trim()));
-  const found=Object.entries(byDay).filter(([day,state])=>daySet.has(day)&&hasWork(state)).map(([day,state])=>({day,name,exercise,state}));
-  if(!found.length&&value.live?.updatedAt){const day=activityPeriodKeys(value.live.updatedAt).dayKey;if(daySet.has(day)&&hasWork(value.live))found.push({day,name,exercise,state:value.live});}
-  rows.push(...found);
+  const foundByDay=new Map(Object.entries(byDay).filter(([day,state])=>daySet.has(day)&&hasWork(state)).map(([day,state])=>[day,{day,name,exercise,state}]));
+  if(value.live?.updatedAt){const day=activityPeriodKeys(value.live.updatedAt).dayKey;if(daySet.has(day)&&hasWork(value.live)&&!foundByDay.has(day))foundByDay.set(day,{day,name,exercise,state:value.live});}
+  for(const session of Array.isArray(value.sessions)?value.sessions:[]){const state=session?.live,stamp=Number(session?.lastAt)||Number(state?.updatedAt)||Number(session?.startedAt)||0;if(!stamp)continue;const day=activityPeriodKeys(stamp).dayKey;if(daySet.has(day)&&hasWork(state)&&!foundByDay.has(day))foundByDay.set(day,{day,name,exercise,state});}
+  rows.push(...foundByDay.values());
  }
  return rows.sort((a,b)=>a.day.localeCompare(b.day)||SOLO_NAMES.indexOf(a.name)-SOLO_NAMES.indexOf(b.name)||a.exercise.localeCompare(b.exercise));
 }
