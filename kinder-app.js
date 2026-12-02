@@ -374,10 +374,13 @@ function learningProgressCount(state){
  const started=state.started?1:0,finished=state.finished?Math.max(1,Number(state.total)||1):0;
  return Math.max(0,done+writingDone,started,finished);
 }
+function countableDailyDraftAnswers(state,dayKey=activityPeriodKeys().dayKey){
+ if(!Array.isArray(state?.draftAnswers)||!Array.isArray(state?.draftUpdatedAt))return [];
+ return state.draftAnswers.map((answer,index)=>({index,answer:String(answer||''),updatedAt:Number(state.draftUpdatedAt[index])||0})).filter(item=>String(item.answer||'').trim()&&item.updatedAt>0&&activityPeriodKeys(item.updatedAt).dayKey===dayKey&&isWithinDailyCountWindow(item.updatedAt,dayKey));
+}
 async function updateDailyActivityProgress(name,subject,exercise,eventAt,state){
- if(!learningTimeIsOpen())return;
  if(!Array.isArray(state?.draftAnswers)||!Array.isArray(state?.draftUpdatedAt))return;
- const dayKey=activityPeriodKeys(eventAt).dayKey,answers=state.draftAnswers.map((answer,index)=>({index,answer:String(answer||''),updatedAt:Number(state.draftUpdatedAt[index])||0})).filter(item=>item.updatedAt>0&&activityPeriodKeys(item.updatedAt).dayKey===dayKey&&isWithinDailyCountWindow(item.updatedAt,dayKey));
+ const dayKey=activityPeriodKeys(eventAt).dayKey,answers=countableDailyDraftAnswers(state,dayKey);
  if(answers.length)await updateDailyDraftAnswers(name,subject,eventAt,exercise,answers);
 }
 async function prepareDailyCounterV3(name,subject,eventAt,path){
@@ -414,18 +417,18 @@ async function updateDailyLeaderboard(name,subject,eventAt,isMistake,exercise,in
  }catch(error){console.warn('Antwort konnte nicht in die Tageswertung übernommen werden:',error);return false;}
 }
 async function updateDailyDraftAnswers(name,subject,eventAt,exercise,answers){
- if(!learningTimeIsOpen())return false;
- if(!answers?.length||!db||!uid||!RANKED_NAMES.includes(name)||!['english','math'].includes(subject)||!exercise)return false;
- const {dayKey}=activityPeriodKeys(eventAt),path='learningDailyLeaderboard/'+dayKey+'/'+subject+'/'+name+'/'+uid;
+ const {dayKey}=activityPeriodKeys(eventAt),eligibleAnswers=(answers||[]).filter(item=>String(item?.answer||'').trim()&&Number(item?.updatedAt)>0&&activityPeriodKeys(item.updatedAt).dayKey===dayKey&&isWithinDailyCountWindow(item.updatedAt,dayKey));
+ if(!eligibleAnswers.length||!db||!uid||!RANKED_NAMES.includes(name)||!['english','math'].includes(subject)||!exercise)return false;
+ const counterAt=Math.max(...eligibleAnswers.map(item=>Number(item.updatedAt)||0)),path='learningDailyLeaderboard/'+dayKey+'/'+subject+'/'+name+'/'+uid;
  try{
-  await prepareDailyCounterV3(name,subject,eventAt,path);
+  await prepareDailyCounterV3(name,subject,counterAt,path);
   await runTransaction(ref(db,path),current=>{
    const value=current&&typeof current==='object'?{...current}:{name,attempts:0,mistakes:0,checkedAttempts:0,submittedAttempts:0,answerCounterVersion:3,progressByExercise:{},submittedByExercise:{},legacySubmittedAttempts:0};
    if(Number(value.answerCounterVersion)!==3)return current;
    const checkedProgress=Object.fromEntries(Object.entries(value.progressByExercise||{}).map(([id,item])=>[id,{...item,updatedAt:Number(item?.updatedAt)||eventAt}]));
    const submittedProgress={...(value.submittedByExercise||{})},exerciseValue={...(submittedProgress[exercise]||{})},items={...(exerciseValue.items||{})};
-   for(const entry of answers){
-    const updatedAt=Number(entry.updatedAt)||0;if(!updatedAt||activityPeriodKeys(updatedAt).dayKey!==dayKey||!isWithinDailyCountWindow(updatedAt,dayKey))continue;
+   for(const entry of eligibleAnswers){
+    const updatedAt=Number(entry.updatedAt)||0;
     const index=String(entry.index),key=dailyAnswerItemKey(index,'draft');
     const prior=items[key];
     if(!prior||updatedAt>=Number(prior.updatedAt||0))items[key]={count:String(entry.answer||'').trim()?1:0,answerIndex:index,answer:String(entry.answer||''),updatedAt};
@@ -694,9 +697,10 @@ async function showDailyLeaderboard(subject){
  }catch(e){console.error('Tagesvergleich konnte nicht geladen werden:',e);const detail=String(e?.code||e?.message||e||'Unbekannter Fehler');app.innerHTML=card(`<h2>🏆 ${title} · Tagesvergleich</h2><p class="error">Tageswerte konnten nicht geladen werden: ${esc(detail)}</p><p>Bitte Verbindung und Firebase-Berechtigungen prüfen.</p>`)+card(btn('Zurück zum Lernen',back,'alt'));}
 }
 async function recordLearningActivity(name,exercise,increment=true,liveState=null){
- if(!learningTimeIsOpen())return;
+ const now=Date.now(),dayKeyNow=activityPeriodKeys(now).dayKey;
+ if(!learningTimeIsOpen(now)&&(increment||!countableDailyDraftAnswers(liveState,dayKeyNow).length))return;
  if(!db||!uid||!SOLO_NAMES.includes(name)||!name||!exercise)return;
- const now=Date.now(),{dayKey,weekKey}=activityPeriodKeys(now),path=`learningActivity/${uid}/${name}/${exercise}`;
+ const {dayKey,weekKey}=activityPeriodKeys(now),path=`learningActivity/${uid}/${name}/${exercise}`;
  let requestedRunId=activeLearningRunIds.get(path)||'';
  if(increment||!requestedRunId)requestedRunId='run_'+now+'_'+String(uid).replace(/[^A-Za-z0-9_-]/g,'_')+'_'+Math.random().toString(36).slice(2,10);
  activeLearningRunIds.set(path,requestedRunId);
@@ -1433,6 +1437,7 @@ function unit2GrammarOpenTask(station,task){
  const css='<style>.u2-grammar-bank{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 16px}.u2-grammar-bank span{display:inline-block;padding:6px 11px;background:#b9b9b9;color:#161616;border-radius:6px;font-weight:650}.u2-grammar-answer{display:block;width:100%;min-height:44px;margin:7px 0 0;padding:9px;font:inherit;line-height:1.35;resize:vertical}.u2-grammar-picture-layout{display:grid;grid-template-columns:minmax(115px,30%) minmax(0,1fr);gap:12px;align-items:start}.u2-grammar-picture-layout>img{width:100%;max-height:300px;object-fit:contain;background:#fff;border-radius:8px}.u2-grammar-line{padding:10px 0;border-bottom:1px solid #53647b;line-height:1.5}.u2-grammar-wide-picture{display:block;width:100%;height:auto;margin:10px 0;border-radius:8px}.u2-grammar-picture-layout .u2-grammar-bank{margin-top:0}@media(max-width:560px){.u2-grammar-picture-layout{grid-template-columns:1fr}.u2-grammar-picture-layout>img{max-height:220px;object-position:left center}.u2-grammar-line{padding:8px 0}}</style>';
  const sheet=unit2GrammarTaskContent(station,task,state);
  app.innerHTML=card(css+childLearningIdentity(soloName)+'<h2>🇬🇧 Englisch · Unit 2 · Grammatik · Station '+station+' · Aufgabe '+task+'</h2><p>'+esc(data.title)+'</p><p class="muted">Die Bilder und Wörter in den Kästchen gehören zur Aufgabe. Trage die Antworten in die leeren Felder ein. Die blauen Lösungen werden nicht angezeigt.</p>'+sheet)+card('<div class="solo-actions">'+btn('Antworten prüfen','u2GrammarCheck'+station+'_'+task)+btn('Zur Grammatik · Station '+station,'u2GrammarStation'+station,'alt')+'</div>')+card(unit2GrammarFeedback(station,task,state));
+ if(countableDailyDraftAnswers({draftAnswers:state.answers,draftUpdatedAt:state.times}).length)unit2GrammarTouch(station,task,state);
 }
 async function unit2GrammarCheck(station,task){
  if(!soloName)return;const data=UNIT2_GRAMMAR_DATA[station][task],state=unit2GrammarState(station,task);
