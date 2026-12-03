@@ -712,9 +712,9 @@ async function recordLearningActivity(name,exercise,increment=true,liveState=nul
  let requestedRunId=activeLearningRunIds.get(path)||'';
  if(increment||!requestedRunId)requestedRunId='run_'+now+'_'+String(uid).replace(/[^A-Za-z0-9_-]/g,'_')+'_'+Math.random().toString(36).slice(2,10);
  activeLearningRunIds.set(path,requestedRunId);
- try{await runTransaction(ref(db,path),current=>{const value=current&&typeof current==='object'?{...current}:{};if(value.dayKey!==dayKey){value.dayKey=dayKey;value.dayCount=0;}if(value.weekKey!==weekKey){value.weekKey=weekKey;value.weekCount=0;}if(increment){value.dayCount=(Number(value.dayCount)||0)+1;value.weekCount=(Number(value.weekCount)||0)+1;}value.lastAt=now;const sessionLive=liveState&&typeof liveState==='object'?{...liveState,updatedAt:now}:increment?{status:'Aufgabe geöffnet',done:0,total:0,draftAnswers:[],draftUpdatedAt:[],draftPrompts:[],updatedAt:now}:null;if(increment)value.live=sessionLive;else if(sessionLive)value.live=sessionLive;if(sessionLive){const byDay=value.progressByDay&&typeof value.progressByDay==='object'?{...value.progressByDay}:{};byDay[dayKey]={...sessionLive,updatedAt:now,taskTitle:String(sessionLive.taskTitle||exercise),exercise};value.progressByDay=Object.fromEntries(Object.entries(byDay).sort(([a],[b])=>a.localeCompare(b)).slice(-14));}const sessions=Array.isArray(value.sessions)?[...value.sessions]:[];if(increment||!sessions.length){sessions.push({runId:requestedRunId,startedAt:now,lastAt:now,live:sessionLive});activeLearningRunIds.set(path,requestedRunId);}else{const last=sessions[sessions.length-1],runId=String(last.runId||requestedRunId);sessions[sessions.length-1]={...last,runId,lastAt:now,live:sessionLive||last.live};activeLearningRunIds.set(path,runId);}value.sessions=sessions.slice(-100);return value;});activitySyncWarned=false;const subject=String(exercise).startsWith('math_')?'math':'english';const dailyState=liveState&&typeof liveState==='object'?liveState:{taskTitle:exercise,done:Math.max(1,Number(increment)||0),status:'Lernaktivität erfasst'};await updateDailyActivityProgress(name,subject,exercise,now,dailyState);}catch(e){if(!activitySyncWarned){activitySyncWarned=true;msg('Tages- und Wochenzählung wartet auf die Firebase-Regeln. Lernfortschritt bleibt davon unberührt.',true);}}
+ try{await runTransaction(ref(db,path),current=>{const value=current&&typeof current==='object'?{...current}:{};if(value.dayKey!==dayKey){value.dayKey=dayKey;value.dayCount=0;}if(value.weekKey!==weekKey){value.weekKey=weekKey;value.weekCount=0;}if(increment){value.dayCount=(Number(value.dayCount)||0)+1;value.weekCount=(Number(value.weekCount)||0)+1;}value.lastAt=now;const sessionLive=liveState&&typeof liveState==='object'?{...liveState,updatedAt:now}:increment?{status:'Aufgabe geöffnet',done:0,total:0,draftAnswers:[],draftUpdatedAt:[],draftPrompts:[],updatedAt:now}:null;if(increment)value.live=sessionLive;else if(sessionLive)value.live=sessionLive;if(sessionLive){const byDay=value.progressByDay&&typeof value.progressByDay==='object'?{...value.progressByDay}:{};byDay[dayKey]={...sessionLive,updatedAt:now,taskTitle:String(sessionLive.taskTitle||exercise),exercise};value.progressByDay=Object.fromEntries(Object.entries(byDay).sort(([a],[b])=>a.localeCompare(b)).slice(-14));}const sessions=Array.isArray(value.sessions)?[...value.sessions]:[];if(increment||!sessions.length){sessions.push({runId:requestedRunId,startedAt:now,lastAt:now,live:sessionLive});activeLearningRunIds.set(path,requestedRunId);}else{const last=sessions[sessions.length-1],runId=String(last.runId||requestedRunId);sessions[sessions.length-1]={...last,runId,lastAt:now,live:sessionLive||last.live};activeLearningRunIds.set(path,runId);}value.sessions=sessions.slice(-100);return value;});activitySyncWarned=false;const subject=String(exercise).startsWith('math_')?'math':'english';const dailyState=liveState&&typeof liveState==='object'?liveState:{taskTitle:exercise,done:Math.max(1,Number(increment)||0),status:'Lernaktivität erfasst'};await updateDailyActivityProgress(name,subject,exercise,now,dailyState);}catch(e){console.error('Lernaktivität konnte nicht synchronisiert werden:',{name,exercise,uid,error:e});if(!activitySyncWarned){activitySyncWarned=true;const detail=String(e?.code||e?.message||'Unbekannter Firebase-Fehler');msg('Synchronisierung fehlgeschlagen ('+detail+'). Bitte Internetverbindung prüfen; Eingaben bleiben lokal erhalten.',true);}}
 }
-function touchLearningActivity(name,exercise,liveState=null){void recordLearningActivity(name,exercise,false,liveState);}
+async function touchLearningActivity(name,exercise,liveState=null){return await recordLearningActivity(name,exercise,false,liveState);}
 let appUsageName='',appUsageLastAt=Date.now(),appUsagePendingMs=0,appUsageWriting=false,appUsageWasVisible=false,appUsageLastInteractionAt=0;
 function appUsageMarkActive(){appUsageLastInteractionAt=Date.now();}
 function appUsageVisible(){return document.visibilityState==='visible'&&learningTimeIsOpen()&&!!appUsageName&&Date.now()-appUsageLastInteractionAt<=60000;}
@@ -1238,7 +1238,7 @@ function unit2SportFits(index,value){
  return UNIT2_SPORT_CATEGORIES[category].some(word=>unit2VocabNormalize(word)===answer);
 }
 
-let unit2VocabSyncTimer=null,unit2VocabActive={station:0,task:0};
+const unit2VocabSyncTimers=new Map();let unit2VocabActive={station:0,task:0};
 function unit2VocabKey(station,task){return 'vb2_unit2_vocab_'+soloName+'_station'+station+'_task'+task;}
 function unit2VocabState(station,task){
  const total=UNIT2_VOCAB_DATA[station]?.[task]?.accepted.length||0;
@@ -1262,8 +1262,9 @@ function unit2VocabCollect(station,task){
   state.answers[index]=next;
  });
  unit2VocabSave(station,task,state);
- clearTimeout(unit2VocabSyncTimer);
- unit2VocabSyncTimer=setTimeout(()=>{const latest=unit2VocabState(station,task);if(latest.answers.some(answer=>String(answer||'').trim()))unit2VocabTouch(station,task,latest);},400);
+ const syncKey=station+':'+task,oldTimer=unit2VocabSyncTimers.get(syncKey);if(oldTimer)clearTimeout(oldTimer);
+ const timer=setTimeout(()=>{unit2VocabSyncTimers.delete(syncKey);const latest=unit2VocabState(station,task);if(latest.answers.some(answer=>String(answer||'').trim()))void unit2VocabTouch(station,task,latest);},250);
+ unit2VocabSyncTimers.set(syncKey,timer);
 }
 function unit2VocabInput(station,task,index,state,inline){
  const result=state.results[index],color=result===true?'#15804b':result===false?'#c33232':'#31536c',data=UNIT2_VOCAB_DATA[station][task];
