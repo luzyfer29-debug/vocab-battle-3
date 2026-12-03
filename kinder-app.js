@@ -699,7 +699,15 @@ async function showDailyLeaderboard(subject){
 async function recordLearningActivity(name,exercise,increment=true,liveState=null){
  const now=Date.now(),dayKeyNow=activityPeriodKeys(now).dayKey;
  if(!learningTimeIsOpen(now)&&(increment||!countableDailyDraftAnswers(liveState,dayKeyNow).length))return;
- if(!db||!uid||!SOLO_NAMES.includes(name)||!name||!exercise)return;
+ if(!SOLO_NAMES.includes(name)||!name||!exercise)return;
+ // Do not silently drop the first activity while anonymous Firebase authentication is
+ // still initializing. Every child/device must wait for a valid UID before writing.
+ try{await ensureFirebaseAuth();}catch(error){
+  console.warn('Firebase-Anmeldung vor Lernaktivität fehlgeschlagen:',error);
+  if(!activitySyncWarned){activitySyncWarned=true;msg('Lernaktivität noch nicht gespeichert: Firebase-Anmeldung fehlgeschlagen. Bitte Verbindung prüfen und erneut versuchen.',true);}
+  return;
+ }
+ if(!db||!uid)return;
  const {dayKey,weekKey}=activityPeriodKeys(now),path=`learningActivity/${uid}/${name}/${exercise}`;
  let requestedRunId=activeLearningRunIds.get(path)||'';
  if(increment||!requestedRunId)requestedRunId='run_'+now+'_'+String(uid).replace(/[^A-Za-z0-9_-]/g,'_')+'_'+Math.random().toString(36).slice(2,10);
