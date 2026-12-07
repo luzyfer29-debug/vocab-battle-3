@@ -24,7 +24,7 @@ const frenchWords = [
 ];
 
 const root = document.querySelector("#app");
-const names = ["Luca", "Talea", "Nele"];
+const names = ["Luca", "Talea", "Nele", "Semir"];
 let currentName = localStorage.getItem("vb2solo_name");
 let run;
 let firebasePromise;

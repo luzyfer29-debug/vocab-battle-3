@@ -70,7 +70,7 @@ import {READING_TEXT_EN,READING_TEXT_DE,READING_ILLUSTRATION,READING_QUIZ,READIN
 import {WRITING_TASKS,WRITING_BATTLE} from './writing-data.js';
 
 const app=document.querySelector('#app'),status=document.querySelector('#status');
-const names=['Luca','Talea','Nele'];
+const names=['Luca','Talea','Nele', 'Semir'];
 const DAILY_COUNTER_OVERRIDES={'2026-11-03':{english:{Luca:{count:50,baselineAnswers:36},Talea:{count:6,baselineAnswers:4}}},'2026-11-05':{english:{Luca:{count:111,baselineAnswers:66}}},'2026-11-06':{english:{Luca:{count:26,baselineAnswers:26}}},'2026-11-15':{english:{Nele:{count:145,baselineAnswers:145}}}};
 const DAILY_WIN_EXCLUDED_DAYS={'2026-11-02':'Lern- und Battle-Antworten sind an diesem Tag nicht verlässlich getrennt; der Tagessieg wurde manuell Luca gutgeschrieben.'};
 const DAILY_WINNER_OVERRIDES={}; const DAILY_WINNER_DAY_OVERRIDES={'2026-11-02':['Luca'],'2026-11-03':['Luca'],'2026-11-04':['Luca'],'2026-11-05':['Luca'],'2026-11-06':['Luca'],'2026-11-07':['Talea'],'2026-11-09':['Talea'],'2026-11-10':['Luca'] ,'2026-11-13':['Luca'],'2026-12-01':['Luca']};
@@ -93,7 +93,7 @@ function waitForBattleAuth(action){pendingBattleStart=action;status.textContent=
 async function adminLogin(){const email=document.querySelector('#admin-email')?.value.trim(),password=document.querySelector('#admin-password')?.value;if(!email||!password){msg('Bitte E-Mail und Passwort eingeben.',true);return;}manualAuthSubmit=true;try{await setPersistence(authClient,browserLocalPersistence);const cred=await signInWithEmailAndPassword(authClient,email,password);if(cred.user.uid!==ADMIN_UID){await signOut(authClient);adminLoggedIn=false;manualAuthSubmit=false;msg('Dieses Konto ist nicht als Schiedsrichter berechtigt.',true);return;}uid=cred.user.uid;adminLoggedIn=true;authStateReady=true;const pending=pendingBattleStart;pendingBattleStart='';if(!launchPendingBattleStart(pending)){home();msg('Schiedsrichter erfolgreich angemeldet.');}manualAuthSubmit=false;}catch(e){manualAuthSubmit=false;msg('Anmeldung fehlgeschlagen. Bitte E-Mail und Passwort prüfen. '+e.code,true);}}
 async function adminLogout(){try{await signOut(authClient);adminLoggedIn=false;uid='';home();}catch(e){msg('Abmeldung fehlgeschlagen: '+e.message,true);}}
 
-const SOLO_NAMES=['Luca','Talea','Nele'];
+const SOLO_NAMES=['Luca','Talea','Nele', 'Semir'];
 let activitySyncWarned=false;
 function activityPeriodKeys(timestamp=Date.now()){
  const parts=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(timestamp)).map(x=>[x.type,x.value]));
@@ -1402,7 +1402,7 @@ function showFrenchLearningOverview(){
    const entry=activities?.french_vocab_unit1;
    if(entry){frenchData[device]??={};frenchData[device][name]={french_vocab_unit1:entry};}
   }
-  const children=['Luca','Talea','Nele'];
+  const children=['Luca','Talea','Nele', 'Semir'];
   const sections=children.map(name=>'<section class="french-child-block"><h3>'+esc(name)+'</h3>'+learningActivityOverview(frenchData,[name],{}, {})+'</section>').join('');
   const styles='<style>.french-child-block{margin:14px 0;padding:16px;border:1px solid rgba(207,255,224,.28);border-radius:16px;background:rgba(7,54,36,.34)}.french-child-block h3{margin:0 0 12px;color:#a9f2c1}.live-simple-list{display:grid;gap:10px}.live-simple-head,.live-simple-row{display:grid;grid-template-columns:minmax(0,2fr) minmax(145px,1fr) minmax(110px,.9fr) minmax(175px,1fr);gap:12px;align-items:center}.live-simple-head{padding:0 14px;color:#a9d9bd;font-size:12px;font-weight:800;text-transform:uppercase}.live-simple-row{padding:13px 14px;border:1px solid #3d5660;border-radius:12px;background:#19283b}.live-simple-row>span{overflow-wrap:anywhere}.live-simple-what{font-weight:750}.live-answer-details{margin-top:8px}.live-answer-details summary{cursor:pointer;color:#b9f2ce}.live-answer-details{display:block;min-width:0;max-width:100%}.live-answer-table-wrap{display:block;width:100%;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}.live-answer-table-wrap table{width:100%;min-width:560px;border-collapse:collapse;table-layout:auto}.live-answer-table-wrap th,.live-answer-table-wrap td{padding:8px 10px;text-align:left;vertical-align:top;white-space:normal;overflow-wrap:break-word}@media(max-width:650px){.live-simple-head{display:none}.live-simple-row{grid-template-columns:1fr;gap:7px}.live-simple-row>span:before{content:attr(data-label) ": ";color:#a9d9bd;font-size:11px;font-weight:800;text-transform:uppercase}.live-answer-table-wrap{overflow-x:auto}}</style>';
   app.innerHTML=card('<h2>🇫🇷 Französisch · Lernübersicht</h2><p>Wer hat wann geübt? Wähle bei „Eingaben ansehen“ eine Zeile, um die Antworten zu prüfen.</p>'+styles+sections)+card(btn('Zurück','home','alt'));

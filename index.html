@@ -82,7 +82,7 @@ window.addEventListener('error', event => {
 window.addEventListener('unhandledrejection', event => {
   status.textContent = 'Startfehler: ' + String(event.reason?.stack || event.reason || 'Unbekannter Fehler');
 });
-const appModuleUrl = new URL('./app.js', location.href);
+const appModuleUrl = new URL('./app.js?v=20261207-semir-v1', location.href);
 appModuleUrl.searchParams.set('v', 'battle-work-' + Date.now());
 import(appModuleUrl.href).then(() => {
   if (status.textContent === 'App wird gestartet …') status.textContent = '';
